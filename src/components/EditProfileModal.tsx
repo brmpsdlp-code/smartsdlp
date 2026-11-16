@@ -1,7 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { UserProfile } from "@/types";
 import { changePassword } from "@/lib/auth-client";
-import { markPasswordChanged } from "@/features/users/actions";
+import { markPasswordChanged, updateMyProfile } from "@/features/users/actions";
 import { toast } from "sonner";
 import { X, Lock, Loader2 } from "lucide-react";
 import Link from "next/link";
@@ -23,8 +23,20 @@ export function EditProfileModal({
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [generalError, setGeneralError] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setFormData({ ...userProfile });
+      setGeneralError("");
+      setPasswordError("");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    }
+  }, [isOpen, userProfile]);
 
   if (!isOpen) return null;
 
@@ -32,16 +44,66 @@ export function EditProfileModal({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (loading) return;
+
+    setGeneralError("");
     setPasswordError("");
 
-    if (newPassword || confirmPassword || currentPassword) {
-      if (!currentPassword) return setPasswordError("Kata sandi lama wajib diisi.");
-      if (newPassword.length < 6)
-        return setPasswordError("Kata sandi baru minimal 6 karakter.");
-      if (newPassword !== confirmPassword)
-        return setPasswordError("Konfirmasi kata sandi tidak cocok.");
+    const trimmedName = formData.nama.trim();
+    const isNameChanged = trimmedName !== userProfile.nama.trim();
+    const isPasswordChanged = Boolean(
+      currentPassword || newPassword || confirmPassword
+    );
 
-      setLoading(true);
+    if (!isNameChanged && !isPasswordChanged) {
+      onClose();
+      return;
+    }
+
+    if (isNameChanged && !trimmedName) {
+      setGeneralError("Nama wajib diisi.");
+      return;
+    }
+
+    if (isPasswordChanged) {
+      if (!currentPassword) {
+        setPasswordError("Kata sandi lama wajib diisi.");
+        return;
+      }
+      if (newPassword.length < 6) {
+        setPasswordError("Kata sandi baru minimal 6 karakter.");
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setPasswordError("Konfirmasi kata sandi tidak cocok.");
+        return;
+      }
+    }
+
+    setLoading(true);
+
+    // Kasus 1: Hanya perubahan nama
+    if (isNameChanged && !isPasswordChanged) {
+      try {
+        const res = await updateMyProfile({ name: trimmedName });
+        if (!res.success) {
+          setGeneralError(res.error);
+          setLoading(false);
+          return;
+        }
+        toast.success("Profil berhasil diperbarui.");
+        onSave({ ...userProfile, nama: res.user.name });
+        onClose();
+      } catch {
+        setGeneralError("Terjadi kesalahan saat memperbarui profil.");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    // Kasus 2: Hanya perubahan kata sandi
+    if (!isNameChanged && isPasswordChanged) {
       try {
         const result = await changePassword({
           currentPassword,
@@ -63,16 +125,78 @@ export function EditProfileModal({
         setNewPassword("");
         setConfirmPassword("");
         toast.success("Kata sandi berhasil diubah.");
+        onClose();
       } catch {
         setPasswordError("Terjadi kesalahan saat memproses kata sandi.");
+      } finally {
         setLoading(false);
-        return;
       }
-      setLoading(false);
+      return;
     }
 
-    onSave(formData);
-    onClose();
+    // Kasus 3: Perubahan nama dan kata sandi bersamaan
+    let nameUpdated = false;
+    let updatedName = userProfile.nama;
+    let nameErrorMsg = "";
+
+    try {
+      const res = await updateMyProfile({ name: trimmedName });
+      if (res.success) {
+        nameUpdated = true;
+        updatedName = res.user.name;
+      } else {
+        nameErrorMsg = res.error;
+      }
+    } catch {
+      nameErrorMsg = "Terjadi kesalahan saat memperbarui nama profil.";
+    }
+
+    let passwordUpdated = false;
+    let passwordErrorMsg = "";
+
+    try {
+      const result = await changePassword({
+        currentPassword,
+        newPassword,
+        revokeOtherSessions: false,
+      });
+      if (result.error) {
+        const msg = result.error.message;
+        passwordErrorMsg =
+          msg === "Invalid password"
+            ? "Kata sandi lama tidak sesuai."
+            : msg || "Gagal mengubah kata sandi.";
+      } else {
+        await markPasswordChanged();
+        passwordUpdated = true;
+      }
+    } catch {
+      passwordErrorMsg = "Terjadi kesalahan saat memproses kata sandi.";
+    }
+
+    setLoading(false);
+
+    if (nameUpdated && passwordUpdated) {
+      toast.success("Profil dan kata sandi berhasil diperbarui.");
+      onSave({ ...userProfile, nama: updatedName });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      onClose();
+    } else if (nameUpdated && !passwordUpdated) {
+      onSave({ ...userProfile, nama: updatedName });
+      toast.warning("Nama berhasil diperbarui, namun kata sandi gagal diubah.");
+      setPasswordError(passwordErrorMsg);
+    } else if (!nameUpdated && passwordUpdated) {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      toast.warning("Kata sandi berhasil diubah, namun nama profil gagal diperbarui.");
+      setGeneralError(nameErrorMsg);
+    } else {
+      setGeneralError(nameErrorMsg);
+      setPasswordError(passwordErrorMsg);
+    }
   };
 
   return (
@@ -108,9 +232,10 @@ export function EditProfileModal({
               Nama
               <input
                 value={formData.nama}
-                onChange={(e) =>
-                  setFormData({ ...formData, nama: e.target.value })
-                }
+                onChange={(e) => {
+                  setFormData({ ...formData, nama: e.target.value });
+                  if (generalError) setGeneralError("");
+                }}
                 required
                 disabled={loading}
                 className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 font-normal focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 disabled:bg-slate-100"
@@ -149,7 +274,10 @@ export function EditProfileModal({
               <input
                 type="password"
                 value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
+                onChange={(e) => {
+                  setCurrentPassword(e.target.value);
+                  if (passwordError) setPasswordError("");
+                }}
                 required={Boolean(newPassword || confirmPassword)}
                 disabled={loading}
                 placeholder="Masukkan kata sandi lama"
@@ -161,7 +289,10 @@ export function EditProfileModal({
               <input
                 type="password"
                 value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
+                onChange={(e) => {
+                  setNewPassword(e.target.value);
+                  if (passwordError) setPasswordError("");
+                }}
                 disabled={loading}
                 placeholder="Minimal 6 karakter"
                 className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 font-normal focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 disabled:bg-slate-100"
@@ -172,7 +303,10 @@ export function EditProfileModal({
               <input
                 type="password"
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  if (passwordError) setPasswordError("");
+                }}
                 disabled={loading}
                 placeholder="Ulangi kata sandi baru"
                 className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 font-normal focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 disabled:bg-slate-100"
@@ -180,10 +314,19 @@ export function EditProfileModal({
             </label>
           </div>
 
-          {passwordError && (
-            <p className="rounded-lg bg-rose-50 border border-rose-200/80 p-2 text-rose-700 font-medium">
-              {passwordError}
-            </p>
+          {(generalError || passwordError) && (
+            <div className="space-y-2">
+              {generalError && (
+                <p className="rounded-lg bg-rose-50 border border-rose-200/80 p-2 text-rose-700 font-medium">
+                  {generalError}
+                </p>
+              )}
+              {passwordError && (
+                <p className="rounded-lg bg-rose-50 border border-rose-200/80 p-2 text-rose-700 font-medium">
+                  {passwordError}
+                </p>
+              )}
+            </div>
           )}
 
           <div className="flex justify-end gap-2 border-t border-slate-200/80 pt-4">

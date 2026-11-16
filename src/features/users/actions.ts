@@ -102,6 +102,54 @@ export async function markPasswordChanged() {
   return { success: true as const };
 }
 
+const updateMyProfileSchema = z.object({
+  name: z
+    .string({ error: "Nama wajib diisi." })
+    .trim()
+    .min(1, "Nama wajib diisi.")
+    .max(191, "Nama maksimal 191 karakter."),
+});
+
+export async function updateMyProfile(input: { name: string }) {
+  try {
+    const session = await requireActiveSession();
+    const parsed = updateMyProfileSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        success: false as const,
+        error: parsed.error.issues[0]?.message ?? "Data tidak valid.",
+      };
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: session.user.id },
+      data: { name: parsed.data.name },
+      select: { id: true, name: true },
+    });
+
+    try {
+      revalidatePath("/", "layout");
+    } catch (error) {
+      console.warn("Profil berhasil disimpan, tetapi revalidasi gagal:", error);
+    }
+
+    return { success: true as const, user: updated };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message === "Sesi tidak valid atau akun tidak aktif." ||
+        error.message === "Wajib ganti kata sandi terlebih dahulu.")
+    ) {
+      return { success: false as const, error: error.message };
+    }
+    console.error("Gagal memperbarui profil pengguna:", error);
+    return {
+      success: false as const,
+      error: "Gagal memperbarui profil. Silakan coba lagi.",
+    };
+  }
+}
+
 const updateProfileSchema = z.object({
   userId: z.string().min(1),
   name: z.string().trim().min(1, "Nama wajib diisi"),

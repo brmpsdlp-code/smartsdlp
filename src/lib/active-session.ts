@@ -39,8 +39,30 @@ export async function getActiveSession() {
   try {
     const session = await auth.api.getSession({ headers: await headers() });
     if (!session) return null;
-    const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { isActive: true, mustChangePassword: true, nip: true, jabatan: true, unitKerja: true } });
-    return user?.isActive ? { ...session, user: { ...session.user, mustChangePassword: user.mustChangePassword } } : null;
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: {
+        name: true,
+        isActive: true,
+        mustChangePassword: true,
+        nip: true,
+        jabatan: true,
+        unitKerja: true,
+      },
+    });
+    return user?.isActive
+      ? {
+          ...session,
+          user: {
+            ...session.user,
+            name: user.name ?? session.user.name,
+            mustChangePassword: user.mustChangePassword,
+            nip: user.nip ?? session.user.nip,
+            jabatan: user.jabatan ?? session.user.jabatan,
+            unitKerja: user.unitKerja ?? session.user.unitKerja,
+          },
+        }
+      : null;
   } catch {
     return null;
   }

@@ -80,7 +80,13 @@ export function Sidebar({ role, userProfile }: SidebarProps & { userProfile: Use
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const initials = userProfile.nama.split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "U";
+  const [currentProfile, setCurrentProfile] = useState(userProfile);
+
+  useEffect(() => {
+    setCurrentProfile(userProfile);
+  }, [userProfile]);
+
+  const initials = currentProfile.nama.split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "U";
 
   // Tutup drawer otomatis tiap kali pindah halaman, biar tidak nyangkut terbuka
   useEffect(() => {
@@ -190,7 +196,7 @@ export function Sidebar({ role, userProfile }: SidebarProps & { userProfile: Use
         <DropdownMenu>
           <DropdownMenuTrigger className="w-full flex items-center gap-2 rounded-xl bg-emerald-950/40 p-2 text-left hover:bg-emerald-800/70">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-xs font-bold text-white">{initials}</span>
-            <span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold text-white">{userProfile.nama}</span><span className="block truncate text-[10px] text-emerald-200">{userProfile.email}</span></span><ChevronDown className="h-4 w-4 text-emerald-200" />
+            <span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold text-white">{currentProfile.nama}</span><span className="block truncate text-[10px] text-emerald-200">{currentProfile.email}</span></span><ChevronDown className="h-4 w-4 text-emerald-200" />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" className="w-64 rounded-xl">
             <DropdownMenuItem onClick={() => setProfileOpen(true)}><User className="text-emerald-700" />Profil Saya</DropdownMenuItem>
@@ -198,7 +204,15 @@ export function Sidebar({ role, userProfile }: SidebarProps & { userProfile: Use
             <DropdownMenuItem variant="destructive" onClick={() => signOut({ fetchOptions: { onSuccess: () => router.push("/") } })}><LogOut />Keluar</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <EditProfileModal isOpen={profileOpen} onClose={() => setProfileOpen(false)} userProfile={userProfile} onSave={() => router.refresh()} />
+        <EditProfileModal
+          isOpen={profileOpen}
+          onClose={() => setProfileOpen(false)}
+          userProfile={currentProfile}
+          onSave={(updated) => {
+            setCurrentProfile(updated);
+            router.refresh();
+          }}
+        />
         <button
           onClick={() => {
             signOut({

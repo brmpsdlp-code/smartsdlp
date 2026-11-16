@@ -13,7 +13,16 @@ const telusuri = (dir) => {
 telusuri("src"); telusuri("prisma");
 let gagal = 0;
 for (const f of berkas.sort()) {
-  const r = spawnSync("npx", ["tsx", f], { encoding: "utf8", env: process.env, shell: process.platform === "win32" });
+  const r = spawnSync("npx", ["tsx", f], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      DATABASE_URL:
+        process.env.DATABASE_URL ??
+        "mysql://root:password@127.0.0.1:3306/smartsdlp",
+    },
+    shell: process.platform === "win32",
+  });
   const ok = r.status === 0;
   if (!ok) gagal++;
   console.log(`${ok ? "OK    " : "GAGAL "} ${f}`);
